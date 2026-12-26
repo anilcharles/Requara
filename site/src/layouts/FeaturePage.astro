@@ -16,7 +16,7 @@ const url = (s: string) => base + 'features/' + s + '/';
     <p class="kicker"><a href={base + 'features/'}>Features</a> · {group}</p>
     <h1 class="display">{f.title}</h1>
     <p class="lead">{f.summary}</p>
-    {f.docs && <p><a href={base + 'docs/' + f.docs + '/'}>Read the documentation</a></p>}
+    {f.docs && <p><a href={base + 'docs/' + f.docs + '/'}>How to set it up and use it: documentation</a></p>}
   </header>
   <div class="fp-w fp-body"><slot /></div>
   <nav class="fp-w fp-next" aria-label="Previous and next feature">

@@ -1,9 +1,10 @@
-<p>Requara runs JavaScript before a request is sent and after its response arrives, in the web app and, for team requests, in the desktop app. Requests kept on your computer in the desktop app do not run scripts. Scripts and tests can be set on a request or on a collection, in which case they apply to every request in it. Postman scripts that use <code>pm.*</code> run without changes, and the shorter <code>test</code>, <code>expect</code> and <code>env</code> forms also work.</p>
-{{shot:tests|The Create a shipment request with its test script and four passing tests|A test script and its results.}}
-<h2>Writing tests</h2>
-<div class="code"><div class="code-h"><span>Tests · List users</span><button class="copy">Copy</button></div><pre><span class="l">pm.test("returns admins", () =&gt; {</span><span class="l">  pm.expect(pm.response.code).to.equal(200);</span><span class="l">  pm.expect(pm.response.json().data.every(u =&gt; u.role === "admin")).to.be.true;</span><span class="l">});</span></pre></div>
-<p>Scripts can use <code>pm.test</code>, <code>pm.expect</code>, <code>pm.response</code>, <code>pm.environment</code> and <code>pm.sendRequest</code>. The Tests tab of the response lists each test and whether it passed.</p>
-<h2>Collection Runner</h2>
-<p>The Runner in the web app sends the requests of a collection in order. Choose the environment, the number of iterations and the delay between them, and optionally stop at the first failure. With a CSV or JSON data file, each row becomes one iteration and each column becomes a variable.</p>
-{{shot:runner|The Runner after running the Shipments API collection, with each request and test passed|The result of a collection run.}}
-<p>Results can be exported. To run the same collection in a pipeline, use the <a href="%BASE%features/command-line/">command line</a>.</p>
+<section class="fp-b">
+<h2>Know at once whether an API still behaves</h2>
+<p>Tests written in JavaScript check each response as it arrives, in the web app and for team requests in the desktop app. Postman scripts that use <code>pm.*</code> run without changes.</p>
+{{shot:tests|Four passing tests beside the response of a request}}
+</section>
+<section class="fp-b">
+<h2>Check a whole API in one run</h2>
+<p>The Collection Runner in the web app sends every request in order, with rows from a data file if you wish, and shows what passed and what failed.</p>
+{{shot:runner|The result of a collection run, with each request and test passed}}
+</section>

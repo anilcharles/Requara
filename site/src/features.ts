@@ -4,14 +4,14 @@
 export interface Feature { slug: string; nav: string; title: string; summary: string; docs?: string; own?: boolean }
 export const GROUPS: { name: string; features: Feature[] }[] = [
   { name: 'API client', features: [
-    { slug: 'requests', nav: 'Requests and protocols', title: 'Requests and protocols', summary: 'Send HTTP, GraphQL, WebSocket and server-sent event requests and read the full response.', docs: 'first-request' },
+    { slug: 'requests', nav: 'Requests and protocols', title: 'Requests and protocols', summary: 'Send HTTP, GraphQL, WebSocket and server-sent event requests and read the full response.', docs: 'requests' },
     { slug: 'environments', nav: 'Environments and auth', title: 'Environments, secrets and authentication', summary: 'Keep separate values for each environment and configure authentication once per collection.', docs: 'environments' },
     { slug: 'testing', nav: 'Scripts, tests and Runner', title: 'Scripts, tests and the Collection Runner', summary: 'Write tests in JavaScript and run a whole collection with a data file.', docs: 'runner' },
     { slug: 'console', nav: 'Console and History', title: 'Console and History', summary: 'Inspect every request you send, with its timing, script output and errors.', docs: 'console' },
   ] },
   { name: 'Design and automation', features: [
     { slug: 'api-design', nav: 'API design and documentation', title: 'API design and documentation', summary: 'Edit OpenAPI as endpoints, check it against a style guide and publish versioned documentation.', docs: 'design' },
-    { slug: 'mock-servers', nav: 'Mock servers', title: 'Mock servers', summary: 'Serve the example responses in an OpenAPI document before the backend exists.' },
+    { slug: 'mock-servers', nav: 'Mock servers', title: 'Mock servers', summary: 'Serve the example responses in an OpenAPI document before the backend exists.', docs: 'mock-servers' },
     { slug: 'monitors', nav: 'Monitors', title: 'Monitors', summary: 'Run a collection on a schedule and receive an email when it fails.', docs: 'monitors' },
     { slug: 'command-line', nav: 'Command line and CI', title: 'Command line and continuous integration', summary: 'Run collections from a terminal or a CI pipeline with requara-cli.', docs: 'cli' },
   ] },

@@ -1,8 +1,10 @@
-<p><code>requara-cli mcp</code> is a Model Context Protocol server. With it, Claude Code or another MCP client can read and change the collections, folders, requests and environments of your team workspace, send saved requests, run collections and read History.</p>
-<h2>Access is off until you turn it on</h2>
-<p>Each person turns on <b>MCP access</b> under Settings › Preferences and creates an API key for the assistant, choosing its scopes and expiry. The server refuses any call outside those scopes.</p>
-{{shot:mcp|The Preferences page with the AI assistants card and its MCP access switch|The MCP access setting.}}
-<div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l">claude mcp add requara -- requara-cli mcp \</span><span class="l">  --server https://requara.example.com --key rk_live_…</span></pre></div>
-<h2>Security</h2>
-<ul><li>Secret variables are shown by name only. Secret values of the workspace are masked in everything the assistant reads; values shorter than four characters are not.</li><li>Every change is recorded in the audit log under your name and marked MCP.</li></ul>
-<p>MCP access needs a team server. It does not reach My workspace or the desktop app used on its own.</p>
+<section class="fp-b">
+<h2>Let an assistant do the repetitive work</h2>
+<p>Claude Code and other MCP clients can find and change requests, send them and run collections in your team workspace, while you describe what you need.</p>
+
+</section>
+<section class="fp-b">
+<h2>You decide what it may do</h2>
+<p>Access is off until you turn it on, each API key is limited to the scopes you choose, secret values are hidden from the assistant and every change is recorded in the audit log.</p>
+{{shot:mcp|The setting that turns on MCP access}}
+</section>

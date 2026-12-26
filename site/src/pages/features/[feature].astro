@@ -9,9 +9,10 @@ const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL :
 const slug = Astro.params.feature!;
 const html = pages[`../../content/features/${slug}.html`];
 if (!html) throw new Error(`features.ts: ${slug} has no content/features/${slug}.html`);
-// {{shot:name|alt|caption}} is a screenshot of the web app in both themes (public/img/features).
-const body = html.replace(/\{\{shot:([\w-]+)\|([^|}]*)\|([^}]*)\}\}/g, (_, n, alt, cap) =>
-  `<figure class="fp-shot">${['dark', 'light'].map(t => `<a class="on-${t}" href="${base}img/features/${n}-${t}.webp" title="Open full size"><img src="${base}img/features/${n}-${t}.webp" width="1600" height="1000" loading="lazy" alt="${alt}"></a>`).join('')}<figcaption>${cap}</figcaption></figure>`,
+// {{shot:name|alt}} is a screenshot of the web app in both themes (public/img/features): the whole
+// window in 4K, and on phones the part the section is about (-phone).
+const body = html.replace(/\{\{shot:([\w-]+)\|([^}]*)\}\}/g, (_, n, alt) =>
+  `<figure class="fp-shot">${['dark', 'light'].map(t => { const u = `${base}img/features/${n}-${t}`; return `<a class="on-${t}" href="${u}.webp" title="Open full size"><picture><source media="(max-width:720px)" srcset="${u}-phone.webp"><img src="${u}.webp" width="1600" height="1000" loading="lazy" alt="${alt}"></picture></a>`; }).join('')}</figure>`,
 ).replaceAll('%BASE%', base);
 ---
 <FeaturePage slug={slug}><Fragment set:html={body} /></FeaturePage>

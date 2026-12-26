@@ -7,11 +7,11 @@
           <h5>Getting started</h5>
           <a href="#d-intro" aria-current="true">Introduction</a><a href="#d-install">Install</a><a href="#d-first">First request</a>
           <h5>API client</h5>
-          <a href="#d-env">Environments and variables</a><a href="#d-auth">Auth</a><a href="#d-coll">Collections and scripts</a><a href="#d-versions">Version history</a><a href="#d-import">Import and export</a><a href="#d-console">Console and timeline</a><a href="#d-snippets">Code snippets</a>
+          <a href="#d-requests">Requests and responses</a><a href="#d-env">Environments and variables</a><a href="#d-auth">Auth</a><a href="#d-coll">Collections and scripts</a><a href="#d-versions">Version history</a><a href="#d-import">Import and export</a><a href="#d-console">Console and timeline</a><a href="#d-snippets">Code snippets</a>
           <h5>API design</h5>
           <a href="#d-design">Design and publish an API</a>
           <h5>Testing and automation</h5>
-          <a href="#d-runner">Collection Runner</a><a href="#d-monitors">Monitors</a><a href="#d-cli">Command line (requara-cli)</a><a href="#d-agent">Local agent (requara-agent)</a>
+          <a href="#d-runner">Collection Runner</a><a href="#d-mocks">Mock servers</a><a href="#d-monitors">Monitors</a><a href="#d-cli">Command line (requara-cli)</a><a href="#d-agent">Local agent (requara-agent)</a>
           <h5>AI assistants</h5>
           <a href="#d-ask">Ask Requara</a><a href="#d-mcp">Claude Code (MCP)</a>
           <h5>Desktop app</h5>
@@ -69,6 +69,17 @@
         <ol><li>In Collections, create a collection named <code>Fieldline Shipments</code>, and pick the Staging environment in the top bar.</li><li>Add a request <code>List shipments</code> with the method <code>GET</code> and the URL <code>{{base_url}}/v2/shipments</code>.</li><li>Press Send (<code>⌘ Enter</code> on macOS, <code>Ctrl Enter</code> elsewhere). A list of shipments comes back with <code>200 OK</code>.</li><li>Add a request <code>Create shipment</code> with the method <code>POST</code> and the URL <code>{{base_url}}/v2/shipments</code>, edit one value in its JSON body, and press Send. The new shipment comes back with <code>201 Created</code> and its id.</li><li>Read the response: status, time and size, then Body, Headers, Cookies and Timeline.</li><li>If a send fails, <b>Ask why</b> on the response puts the question to <a href="#d-ask">Ask Requara</a>, once it is set up.</li></ol>
         <div class="code"><div class="code-h"><span>request</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">GET</span> {{base_url}}/v2/shipments</span><span class="l">Accept: application/json</span></pre></div>
 
+        <h2 id="d-requests">Requests and responses</h2>
+        <p>Choose the method, enter the address, set parameters, headers, authentication and body, and select <b>Send</b>.</p>
+        <table><thead><tr><th>Protocol</th><th>How to use it</th></tr></thead><tbody>
+          <tr><td>HTTP</td><td>Send a JSON, URL-encoded or raw body. The web app also sends form data and binary bodies.</td></tr>
+          <tr><td>GraphQL</td><td>In the web app, and for team requests in the desktop app, send a JSON body that holds the query and its variables. A request kept on your computer takes the query alone.</td></tr>
+          <tr><td>WebSocket</td><td>See <a href="#d-coll">WebSocket requests</a>.</td></tr>
+          <tr><td>Server-sent events</td><td>In the web app, a <code>text/event-stream</code> response is listed event by event.</td></tr>
+        </tbody></table>
+        <p>You can save a response as an example, which is kept with its request. In the web app, and in the desktop app signed in to a server, cookies that a site sets are kept and sent with later requests to it, and you can view and delete them by domain. In My workspace on the web this needs the <a href="#d-agent">local agent</a>.</p>
+        <p>The command palette (<code>⌘K</code> on macOS, <code>Ctrl K</code> elsewhere) opens a page, request or API by name.</p>
+
         <h2 id="d-env">Environments and variables</h2>
         <p>An environment is a named set of variables, such as <code>Staging</code> and <code>Production</code>. Pick the active one in the top bar; <code>{{name}}</code> anywhere in a request (URL, params, headers, body, auth) resolves from it when you send. Switch the environment and the same request runs against another server.</p>
         <table><thead><tr><th>Kind</th><th>Use</th></tr></thead><tbody>
@@ -92,7 +103,7 @@
         </tbody></table>
 
         <h2 id="d-coll">Collections and scripts</h2>
-        <p>Collections work like Postman's: variables, auth and pre-request and test scripts on the collection apply to every request in it. Scripts written for Postman run unchanged: <code>pm.test</code>, <code>pm.expect</code>, <code>pm.response</code>, <code>pm.environment</code> and <code>pm.sendRequest</code>. In the desktop app, this applies to your team's collections; requests kept on your computer do not run scripts.</p>
+        <p>Collections work like Postman's: variables, auth and pre-request and test scripts on the collection apply to every request in it. Scripts written for Postman run unchanged: <code>pm.test</code>, <code>pm.expect</code>, <code>pm.response</code>, <code>pm.environment</code> and <code>pm.sendRequest</code>. The shorter <code>test</code>, <code>expect</code> and <code>env</code> forms also work. In the desktop app, this applies to your team's collections; requests kept on your computer do not run scripts.</p>
         <div class="code"><div class="code-h"><span>Tests · List users</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">pm.test</span>(<span class="s">"returns admins"</span>, () =&gt; {</span><span class="l">  <span class="k">pm.expect</span>(pm.response.code).to.equal(200);</span><span class="l">  <span class="k">pm.expect</span>(pm.response.json().data.every(u =&gt; u.role === <span class="s">"admin"</span>)).to.be.true;</span><span class="l">});</span></pre></div>
 
         <h3>WebSocket requests</h3>
@@ -111,7 +122,7 @@
         <p>90 days. An admin changes that in the admin console under Settings, <strong>Version history</strong>; 0 keeps them for good. A version’s time counts from when the next one replaced it, so the newest version of each request, environment and collection stays.</p>
 
         <h2 id="d-import">Import and export</h2>
-        <ul><li><b>Postman collections</b> v2.0 and v2.1: import a file or pasted JSON; export as Postman v2.1.</li><li><b>Bruno collections</b>: a Bruno Collection export (.json), an OpenCollection file (.yml), or a .zip of the collection's folder, with .bru or YAML files.</li><li><b>Insomnia collections</b>: the YAML it exports now, and the older JSON (v4) export. HAR files aren't read.</li><li><b>What a Bruno or Insomnia import carries over</b>: folders, requests, auth, variables, environments, and scripts and tests. A folder's auth, headers and scripts are copied onto its requests. Scripts are rewritten to <code>pm.*</code> where there is an equivalent. The import lists what it left out, such as gRPC requests, attached files, the values of secret variables, other kinds of auth, and scripts to check. Signed out, the desktop app also copies the collection's auth and scripts onto its requests and puts its variables into environments.</li><li><b>Files</b>: export a collection as YAML files in a .zip, to keep in Git; import the .zip again on the web, in the desktop app or on another server. The files keep each request's settings, a client key and passwords included, so use <code>{{variables}}</code> for secrets before you commit them. An export says what it leaves out, such as the contents of attached files. Signed out, the desktop app leaves out the variables, auth and scripts of a Postman collection or of files, and says so.</li><li><b>cURL</b>: paste a command to create a request, into Scratch or a collection.</li><li><b>OpenAPI</b>: import a spec on the APIs page to <a href="#d-design">design, lint, document</a> and mock it.</li><li><b>Copy to team workspace</b> moves work from My workspace to your organization's server.</li></ul>
+        <ul><li><b>Postman collections</b> v2.0 and v2.1: import a file or pasted JSON; export as Postman v2.1. Postman environments cannot be imported yet.</li><li><b>Bruno collections</b>: a Bruno Collection export (.json), an OpenCollection file (.yml), or a .zip of the collection's folder, with .bru or YAML files.</li><li><b>Insomnia collections</b>: the YAML it exports now, and the older JSON (v4) export. HAR files aren't read.</li><li><b>What a Bruno or Insomnia import carries over</b>: folders, requests, auth, variables, environments, and scripts and tests. A folder's auth, headers and scripts are copied onto its requests. Scripts are rewritten to <code>pm.*</code> where there is an equivalent. The import lists what it left out, such as gRPC requests, attached files, the values of secret variables, other kinds of auth, and scripts to check. Signed out, the desktop app also copies the collection's auth and scripts onto its requests and puts its variables into environments.</li><li><b>Files</b>: export a collection as YAML files in a .zip, to keep in Git; import the .zip again on the web, in the desktop app or on another server. The files keep each request's settings, a client key and passwords included, so use <code>{{variables}}</code> for secrets before you commit them. An export says what it leaves out, such as the contents of attached files. Signed out, the desktop app leaves out the variables, auth and scripts of a Postman collection or of files, and says so.</li><li><b>cURL</b>: paste a command to create a request, into Scratch or a collection.</li><li><b>OpenAPI</b>: import a spec on the APIs page to <a href="#d-design">design, lint, document</a> and mock it.</li><li><b>Copy to team workspace</b> moves work from My workspace to your organization's server.</li></ul>
 
         <h2 id="d-console">Console and timeline</h2>
         <p>The Console is a log of everything you send in this session, in the web app and the desktop app. Open it with <code>⌘⌥C</code> on macOS and <code>Ctrl Alt C</code> elsewhere.</p>
@@ -141,6 +152,9 @@
         </tbody></table>
         <div class="code"><div class="code-h"><span>Timing · Create user</span><button class="copy">Copy</button></div><pre><span class="l">Total 331 ms</span><span class="l"><span class='c'>Socket wait</span>         0.04 ms</span><span class="l"><span class='c'>DNS lookup</span>             6 ms</span><span class="l"><span class='c'>TCP connect</span>           88 ms</span><span class="l"><span class='c'>TLS handshake</span>         70 ms</span><span class="l"><span class='c'>Request sent</span>        0.07 ms</span><span class="l"><span class='c'>Waiting (TTFB)</span>       166 ms</span><span class="l"><span class='c'>Content download</span>    0.06 ms</span></pre></div>
 
+        <h3>History</h3>
+        <p>History keeps the requests that you send, with their responses, and filters them by address, method, status or environment. An administrator can turn History off for a server, in the admin console under Settings.</p>
+
         <h2 id="d-snippets">Code snippets</h2>
         <p>Copy the open request as code, with its URL, headers, body and auth: <b>cURL</b>, <b>JavaScript</b> (fetch), <b>Python</b>, <b>Go</b> or <b>HTTPie</b>. The web app and the desktop app offer the same five.</p>
 
@@ -166,11 +180,18 @@
 
         <h2 id="d-runner">Collection Runner</h2>
         <p>The Runner sends a collection's requests in order, for any number of iterations. Give it a CSV or JSON data file and each row becomes one iteration; its columns become variables.</p>
+        <p>The Runner is in the web app. There you can also set the delay between iterations, stop at the first failure and export the results.</p>
         <div class="code"><div class="code-h"><span>users.csv</span><button class="copy">Copy</button></div><pre><span class="l">email,role</span><span class="l">ana@example.com,admin</span><span class="l">sam@example.com,viewer</span></pre></div>
         <p>With this file, <code>{{email}}</code> and <code>{{role}}</code> resolve to each row in turn. To run a collection from a terminal or CI, use <a href="#d-cli">requara-cli</a>.</p>
 
+        <h2 id="d-mocks">Mock servers</h2>
+        <p>A mock server answers requests with the example responses in an API's OpenAPI document. Create one on the <b>Mock servers</b> page: choose an API, give it a name and use the address that Requara shows. Each mock server can be switched on and off.</p>
+        <ul><li><b>Added latency</b> delays each response, up to 10 seconds.</li><li><b>Error injection</b> answers a chosen share of calls with status 500.</li><li>Send the header <code>Prefer: code=402</code> to receive a specific documented response.</li></ul>
+        <p>The web app and the desktop app list recent calls. In My workspace, mock servers run in your browser and answer requests sent from the web app. In the desktop app without sign-in, they run on your computer, on <code>127.0.0.1</code>, and answer with the latest response in History for the same method and path.</p>
+
         <h2 id="d-monitors">Monitors</h2>
         <p>A monitor runs a collection on the server on a schedule, from every 5 minutes to every week, and emails the addresses you give when a test fails or a request errors.</p>
+        <p>Choose the collection, the environment and the interval. A monitor can be paused, or run at once with <b>Run now</b>. Open a run to see each request with its status, time and test results.</p>
         <div class="callout"><b>Monitor emails need SMTP</b> on the server: set <code>SMTP_ADDR</code>.</div>
 
         <h2 id="d-cli">Command line (requara-cli)</h2>
@@ -302,6 +323,7 @@
         <ol><li>Choose Sign in to your organization. The first time, enter your server address, e.g. <code>https://requara.example.com</code>; after that the app opens on your server's sign-in options.</li><li>The app checks <code>GET /api/version</code> to make sure it supports the server.</li><li>Sign in with one of the providers your server enabled (Google, GitHub, Microsoft, company SSO, email link).</li></ol>
         <p>From the web app, <b>Open in desktop app</b> in the account menu opens the app on that server's sign-in options.</p>
         <p>Once connected, the desktop app and the web app share the same team workspaces.</p>
+        <p>The app checks for a newer release when it starts and once a day, and offers it in the sidebar. Installations from a system package are sent to the release page.</p>
         <p>Once connected, <b>New request</b> and <b>New WebSocket request</b> add to the team workspace, where everyone in it can see them, and <b>Add request</b> in a collection's menu adds to that collection. Choose <b>New request on this computer</b> to keep one to yourself. If you can't edit the workspace, New request stays on your computer.</p>
         <p>Once connected, a collection on your computer can be moved to your organization from its menu. Its secret values go with it, and the copy on your computer is removed only after the organization has it.</p>
         <p><a href="#d-ask">Ask Requara</a> works both ways: with your own provider for the workspace on this computer, and with your organization's in its workspaces.</p>

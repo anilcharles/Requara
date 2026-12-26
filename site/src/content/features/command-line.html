@@ -1,14 +1,10 @@
-<p><code>requara-cli</code> runs a collection on your server, with its scripts and tests, from a terminal or a CI pipeline. Download it from your own server so that its version matches.</p>
-<div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l">export REQUARA_URL=https://requara.example.com REQUARA_API_KEY=rk_live_…</span><span class="l">requara-cli run "Users API" --env Staging --reporter junit --out results.xml</span></pre></div>
-<h2>Options</h2>
-<ul><li>Select an environment by name, and supply a CSV or JSON data file with one iteration per row.</li><li>Set the number of iterations and the delay between them.</li><li>Report to the terminal, as JUnit XML or as JSON.</li></ul>
-<h2>Exit codes</h2>
-<table><thead><tr><th>Code</th><th>Meaning</th></tr></thead><tbody>
-<tr><td><code>0</code></td><td>Every request answered and every test passed.</td></tr>
-<tr><td><code>1</code></td><td>A test failed or a request errored.</td></tr>
-<tr><td><code>2</code></td><td>The run could not start, for example because of wrong options or an unreachable server.</td></tr>
-</tbody></table>
-<h2>GitHub Actions</h2>
-<p>The action in the Requara repository downloads <code>requara-cli</code>, verifies its checksum and runs a collection on Linux, macOS or Windows runners. See the <a href="%BASE%docs/cli/#github-actions">workflow example</a>. Other CI systems run <code>requara-cli</code> directly.</p>
-<h2>API keys</h2>
-<p>Create a key under Settings › API keys with the <code>collections:read</code> and <code>runs:write</code> scopes, and <code>environments:read</code> when you name an environment.</p>
+<section class="fp-b">
+<h2>Stop a broken change before it ships</h2>
+<p>Run the same collections and tests in your CI pipeline. A failed test fails the build, and the results can be written as JUnit for your CI to display.</p>
+<div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l">requara-cli run "Users API" --env Staging</span><span class="l"><span class="s">✓</span> GET List users  200  474ms</span><span class="l">    <span class="s">✓</span> status is 200</span><span class="l"><span class="e">✗</span> GET Get user  404  285ms</span><span class="l">    <span class="e">✗</span> status is 200: expected 404 to equal 200</span><span class="l"></span><span class="l">1 passed, 1 failed, 0 errors in 1.5s</span></pre></div>
+</section>
+<section class="fp-b">
+<h2>Fits GitHub Actions in one step</h2>
+<p>The Requara action downloads the tool, verifies it and runs your collection. Other CI systems use <code>requara-cli</code> directly.</p>
+
+</section>
