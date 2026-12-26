@@ -1,9 +1,10 @@
 # Testing before a merge
 
-Pull request checks are quick: formatting, type-check, the `requara-cli` tests, the Go helper's
-tests, the website tests, a secret scan, dependency audits and, for desktop changes, a macOS build.
-The server's route and database tests, the web tests, the desktop tests and the Helm chart are not
-run there. Run the ones your change touches before merging it.
+Pull request checks are quick: formatting, type-check, the web unit tests, the `requara-cli` tests,
+the Go helper's tests, the website's tests and pages, the Helm chart's rendering, a secret scan,
+dependency audits and, for desktop changes, a macOS build. The server's route and database tests,
+the web browser tests and the desktop tests are not run there. Run the ones your change touches
+before merging it.
 
 ## Server
 

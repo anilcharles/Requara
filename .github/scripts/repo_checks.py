@@ -164,6 +164,21 @@ def new_links(base):
             print(f"not checked: {url}: {e}")
 
 
+def ci_job_names(files):
+    """A document that names a CI job names one that exists."""
+    jobs = set()
+    for w in files:
+        if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", w):
+            body = Path(w).read_text().partition("\njobs:\n")[2]
+            jobs.update(re.findall(r"^  ([\w-]+):\s*$", body, flags=re.M))
+            jobs.update(n.strip("\"'") for n in re.findall(r"^    name: (.+?)\s*$", body, flags=re.M))
+    for f in files:
+        if f.endswith(".md"):
+            for name in re.findall(r"\bCI job `([^`]+)`", Path(f).read_text()):
+                if name not in jobs:
+                    errors.append(f"{f}: there is no CI job `{name}`")
+
+
 def main():
     files = set(git("ls-files", "-z").split("\0")) - {""}
     files = {f for f in files if Path(f).exists()}
@@ -171,6 +186,7 @@ def main():
     pictures(ordered)
     pairs(files)
     markdown_links(ordered)
+    ci_job_names(ordered)
     if len(sys.argv) > 1 and sys.argv[1]:
         base = sys.argv[1]
         together(set(git("diff", "--name-only", "--no-renames", f"{base}...HEAD").splitlines()))

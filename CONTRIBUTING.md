@@ -179,7 +179,8 @@ The website and its docs are in `site/`. Before calling a change to them done, g
 Some of it is checked on every pull request (`Repository checks`), and a failure blocks the merge:
 
 ```sh
-(cd site && npm test)                             # links and anchors in and into the website
+(cd site && npm test)                             # links and anchors in and into the website, Compose settings
+(cd site && node test/screens.mjs)                # every page on a phone and a desktop (after npm test)
 python3 .github/scripts/repo_checks.py origin/main # pictures, video, Markdown links, new links
 ```
 

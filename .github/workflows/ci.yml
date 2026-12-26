@@ -3,19 +3,19 @@ name: CI
 # Every job runs on a GitHub-hosted runner. Nothing here runs on a machine of ours.
 #
 # Pull requests run only quick checks (seconds to about a minute):
-#   Secret scan; Server API (Go): gofmt, go vet, the route list is up to date;
-#   Server API (Rust, server/api/rust): rustfmt and the requara-cli tests (MCP drift); Server web UI (React): type-check;
+#   Secret scan; Server API (Go): gofmt, go vet and tests of server/spec-tools;
+#   Server API (Rust, server/api/rust): rustfmt and the requara-cli tests (MCP drift); Server web UI (React): type-check and unit tests;
 #   Desktop (macOS): cargo fmt; Dependency vulnerabilities: govulncheck, npm audit,
 #   cargo audit (desktop and server/api/rust);
-#   Repository checks: website tests, picture sizes, video and README animation
-#   together, broken links (.github/scripts/repo_checks.py).
+#   Repository checks: website tests, every website page in a browser, the Helm
+#   chart renders, picture sizes, video and README animation together, broken
+#   links (.github/scripts/repo_checks.py).
 # Pull requests that change desktop files also build the app on a Mac (desktop-macos.yml).
-# Pushes to main also build the Rust server crate and the server's Docker images
-# (the Rust server, and the Go server kept as the fallback).
+# Pushes to main also build the Rust server crate and the server's Docker image.
 # The release itself (images, desktop installers, CLI) is built by release.yml.
 #
-# The other tests (Go, web unit, web end-to-end, Helm, desktop) are not run in CI; the
-# engineers run them locally before handing a change over (see CLAUDE.md).
+# The other tests (server, web end-to-end, desktop) are not run in CI; run them
+# locally before a merge (docs/checklists/testing.md).
 #
 # "Docker image (api)" and "Docker image (web)" are required by the rules for
 # main, so they always report: on a pull request they pass when the quick
@@ -113,6 +113,7 @@ jobs:
           cache-dependency-path: server/web/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
+      - run: npm test
 
   # Formatting only, so it runs on Linux; the name is the one the rules require.
   desktop:
@@ -187,6 +188,18 @@ jobs:
           cache-dependency-path: site/package-lock.json
       - name: Website links, claims and copies (site/test)
         run: cd site && npm ci --no-audit --no-fund && npm test
+      # The runner comes with Google Chrome, so no browser is downloaded.
+      - name: Every website page on a phone and a desktop, light and dark (site/test/screens.mjs)
+        if: ${{ !cancelled() }}
+        run: cd site && node test/screens.mjs
+      - name: The Helm chart renders, also with the website's values.yaml
+        if: ${{ !cancelled() }}
+        run: |
+          chart=server/deploy/helm/requara
+          helm lint "$chart"
+          for values in "$chart/values.yaml" "$chart/ci/kind-values.yaml" site/src/content/quickstart/values.yaml; do
+            helm template requara "$chart" -f "$values" >/dev/null
+          done
       - name: Pictures, video and links (.github/scripts/repo_checks.py)
         if: ${{ !cancelled() }}
         run: python3 .github/scripts/repo_checks.py "$BASE_SHA"
@@ -208,7 +221,7 @@ jobs:
   image:
     name: Docker image
     timeout-minutes: 45
-    needs: [secrets, api, web, desktop, vulnerabilities, repo]
+    needs: [secrets, api, rust, web, desktop, vulnerabilities, repo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
@@ -226,7 +239,7 @@ jobs:
   image-required:
     name: Docker image (${{ matrix.part }})
     timeout-minutes: 5
-    needs: [secrets, api, web, desktop, vulnerabilities, repo, image]
+    needs: [secrets, api, rust, web, desktop, vulnerabilities, repo, image]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     strategy:
@@ -239,14 +252,15 @@ jobs:
           EVENT: ${{ github.event_name }}
           SECRETS: ${{ needs.secrets.result }}
           API: ${{ needs.api.result }}
+          RUST: ${{ needs.rust.result }}
           WEB: ${{ needs.web.result }}
           DESKTOP: ${{ needs.desktop.result }}
           VULNERABILITIES: ${{ needs.vulnerabilities.result }}
           REPO: ${{ needs.repo.result }}
           IMAGE: ${{ needs.image.result }}
         run: |
-          echo "event=$EVENT secrets=$SECRETS api=$API web=$WEB desktop=$DESKTOP vulnerabilities=$VULNERABILITIES repo=$REPO image=$IMAGE"
+          echo "event=$EVENT secrets=$SECRETS api=$API rust=$RUST web=$WEB desktop=$DESKTOP vulnerabilities=$VULNERABILITIES repo=$REPO image=$IMAGE"
           [ "$SECRETS" = success ] || { echo "Secret scan: $SECRETS"; exit 1; }
-          for r in "$API" "$WEB" "$DESKTOP" "$VULNERABILITIES" "$REPO"; do [ "$r" = success ] || { echo "A quick check: $r"; exit 1; }; done
+          for r in "$API" "$RUST" "$WEB" "$DESKTOP" "$VULNERABILITIES" "$REPO"; do [ "$r" = success ] || { echo "A quick check: $r"; exit 1; }; done
           if [ "$EVENT" = pull_request ]; then exit 0; fi
           [ "$IMAGE" = success ] || { echo "Docker image: $IMAGE"; exit 1; }
