@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Checks that a written checklist can't skip: each fails the pull request when something is missing.
-    python3 .github/scripts/repo_checks.py [<base-commit>]
+    python3 .github/scripts/repo_checks.py [<base-commit> | --all-links]
 Without a base commit only the files as they are get checked; with one, also what changed since it
 (the README animation with the home page video, both themes together, new links to other sites).
+--all-links asks every link to another site instead (nightly.yml, weekly).
 Internal links of the website, and links to it from the repository, are in site/test/site.test.mjs."""
 import re
 import subprocess
@@ -139,14 +140,24 @@ def markdown_links(files):
                 errors.append(f"{f}: link to {url}: no heading for #{anchor}")
 
 
+LINKED = ("*.md", "site/src", ":!*CHANGELOG.md")
+
+
 def new_links(base):
-    """Links to other sites that this change adds. Only a definite "not there" fails, so another
-    site being slow or refusing robots does not."""
-    diff = git("diff", "-U0", f"{base}...HEAD", "--", "*.md", "site/src", ":!*CHANGELOG.md")
+    """Links to other sites that this change adds."""
+    diff = git("diff", "-U0", f"{base}...HEAD", "--", *LINKED)
+    check_links(l for l in diff.splitlines() if l.startswith("+") and not l.startswith("+++"))
+
+
+def all_links():
+    check_links(git("grep", "-hI", "-E", "https?://", "--", *LINKED).splitlines())
+
+
+def check_links(lines):
+    """Only a definite "not there" fails, so another site being slow or refusing robots does not."""
     urls = set()
-    for line in diff.splitlines():
-        if line.startswith("+") and not line.startswith("+++"):
-            urls.update(u.rstrip(".,:;") for u in re.findall(r"https?://[^\s\"'<>()`\[\]\\]+", line))
+    for line in lines:
+        urls.update(u.rstrip(".,:;") for u in re.findall(r"https?://[^\s\"'<>()`\[\]\\]+", line))
     for url in sorted(urls):
         host = urllib.parse.urlsplit(url).hostname or ""
         # The website is checked against what is built (a new page is not live yet).
@@ -157,7 +168,7 @@ def new_links(base):
             urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "link-check"}), timeout=20).close()
         except urllib.error.HTTPError as e:
             if e.code in (404, 410):
-                errors.append(f"new link {url} answers {e.code}")
+                errors.append(f"link {url} answers {e.code}")
             else:
                 print(f"not checked: {url} answers {e.code}")
         except Exception as e:  # DNS, TLS, timeout
@@ -187,7 +198,9 @@ def main():
     pairs(files)
     markdown_links(ordered)
     ci_job_names(ordered)
-    if len(sys.argv) > 1 and sys.argv[1]:
+    if sys.argv[1:] == ["--all-links"]:
+        all_links()
+    elif len(sys.argv) > 1 and sys.argv[1]:
         base = sys.argv[1]
         together(set(git("diff", "--name-only", "--no-renames", f"{base}...HEAD").splitlines()))
         new_links(base)
