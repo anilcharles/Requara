@@ -1,6 +1,9 @@
 // Splits content/docs.html into one page per topic (#615). The HTML keeps one
 // source; each <h2 id="d-…"> starts a topic, and the intro is the <h1>.
 import raw from './content/docs.html?raw';
+import compose from './content/quickstart/docker-compose.yml?raw';
+import values from './content/quickstart/values.yaml?raw';
+import { fileBlock } from './quickstart';
 
 // old anchor id -> page slug ('' is /docs/ itself)
 export const SLUGS: Record<string, string> = {
@@ -43,6 +46,8 @@ export function topics(base: string): Topic[] {
     const h3: { id: string; text: string }[] = [];
     body = body.replace(/<h3>([\s\S]*?)<\/h3>/g, (_, t) => { const hid = kebab(t); h3.push({ id: hid, text: strip(t) }); return '<h3 id="' + hid + '">' + t + '</h3>'; });
     body = body.replace(/href="#(d-[a-z0-9-]+)"/g, (_, x) => 'href="' + href(x) + '"').replaceAll('%BASE%', base);
+    // the same two files the self-host page shows
+    body = body.replace('%COMPOSE%', () => fileBlock('docker-compose.yml', compose)).replace('%VALUES%', () => fileBlock('values.yaml', values));
     if (SLUGS[id] === undefined) throw new Error(`docs.html: topic ${id} has no entry in SLUGS (site/src/docs.ts)`);
     if (!labels[id] || !groups[id]) throw new Error(`docs.html: topic ${id} has no link in the side nav`);
     return { id, slug: SLUGS[id], nav: labels[id], title, group: groups[id], html: body.trim(), text: strip(title + ' ' + body), h3,
