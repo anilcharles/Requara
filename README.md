@@ -105,17 +105,18 @@ Requara ships as two products from this repo:
 
 A chat about the open workspace, in the web app and the desktop app. It reads requests, environments and History, and proposes changes that are made only when you click Apply. Secret values are masked before anything goes to a provider. In the desktop app's own workspace you set up the provider (Anthropic, OpenRouter, a local model such as Ollama, or another OpenAI-compatible address); in an organization [an admin does](server/deploy/README.md#ask-requara). More on the website's [Docs page](https://anilcharles.github.io/Requara/docs/ask-requara/).
 
-## Use Requara from Claude Code (MCP)
+## Use Requara from Claude Code or Codex (MCP)
 
-`requara-cli mcp` lets Claude Code (or any MCP client) read and change your collections, folders, requests and environments, send requests, run collections and read History, through a Requara server.
+`requara-cli mcp` lets Claude Code, Codex or another MCP client read and change your collections, folders, requests and environments, send requests, run collections and read History, through a Requara server.
 
 1. Build the CLI and put it on your `PATH`: `cargo install --path server/api/rust/cli`.
 2. In Requara, open Settings › Preferences and turn on **MCP access** (off by default, for each person).
-3. Create an API key there, or on the API keys page (`<your server>/settings/keys`, e.g. http://localhost:5173/settings/keys in dev). Its scopes decide what Claude may change.
-4. Add the server to Claude Code:
+3. Create an API key there, or on the API keys page (`<your server>/settings/keys`, e.g. http://localhost:5173/settings/keys in dev). Its scopes decide what the assistant may change.
+4. Add the server to Claude Code or to Codex:
 
 ```sh
 claude mcp add requara -- requara-cli mcp --server http://localhost:8080 --key rk_…
+codex mcp add requara -- requara-cli mcp --server http://localhost:8080 --key rk_…
 ```
 
 Instead of `--server` and `--key` you can set `REQUARA_URL` and `REQUARA_API_KEY`; `--workspace` (or `REQUARA_WORKSPACE`) picks a workspace other than your current one. Each change is recorded in the audit log as you, marked MCP; secret values never leave the server. More on the website's [Docs page](https://anilcharles.github.io/Requara/docs/mcp/).

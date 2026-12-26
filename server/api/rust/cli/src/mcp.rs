@@ -1,9 +1,10 @@
 //! requara-cli mcp: a Model Context Protocol server over stdio that wraps the Requara HTTP
-//! API, so Claude Code and other MCP clients can read and change collections, folders,
+//! API, so Claude Code, Codex and other MCP clients can read and change collections, folders,
 //! requests and environments, send requests, run collections and read History.
 //!
 //! ```text
 //! claude mcp add requara -- requara-cli mcp --server https://requara.example.com --key rk_…
+//! codex mcp add requara -- requara-cli mcp --server https://requara.example.com --key rk_…
 //! ```
 //!
 //! Every call carries X-Requara-Client: mcp. The server refuses those calls unless the key's

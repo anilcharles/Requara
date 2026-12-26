@@ -425,7 +425,7 @@ impl RequaraApp {
             | Dialog::NewApi
             | Dialog::ImportApi
             | Dialog::AskSetup => {}
-            Dialog::Preferences => {}
+            Dialog::Preferences => self.ensure_mcp_fields(window, cx),
         }
         self.dialog = Some(d);
         cx.notify();

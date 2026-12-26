@@ -3,7 +3,7 @@ import dayjs from "dayjs";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { patch, post, type ApiKey, type Me, type Prefs } from "../../api";
-import { Button, Card, Checkbox, Input, Select, Switch } from "../../ui/kit";
+import { Button, Card, Checkbox, Input, Segmented, Select, Switch } from "../../ui/kit";
 
 // Settings › Preferences › AI assistants (design/proposals/2026-12-06-settings-mcp-beta.md).
 export const MCP_SCOPES: [string, boolean][] = [
@@ -47,8 +47,13 @@ function useCliDownloadUrl(): string {
   return cliDownloadUrl(navigator.userAgent, arch);
 }
 
-export function mcpCommand(server: string, key: string) {
-  return `claude mcp add requara -- requara-cli mcp --server ${server} --key ${key}`;
+/** The assistants the card writes the command for. Both take the same arguments after their own name. */
+const ASSISTANTS = [
+  { value: "claude", label: "Claude Code" },
+  { value: "codex", label: "Codex" },
+];
+export function mcpCommand(assistant: string, server: string, key: string) {
+  return `${assistant} mcp add requara -- requara-cli mcp --server ${server} --key ${key}`;
 }
 
 export function McpCard({ prefs, signedOut = false }: { prefs: Prefs; signedOut?: boolean }) {
@@ -72,7 +77,7 @@ export function McpCard({ prefs, signedOut = false }: { prefs: Prefs; signedOut?
       <div style={{ display: "flex", alignItems: "center", gap: 24, padding: "14px 24px" }}>
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 500 }} id="mcp-label">MCP access</div>
-          <div className="rq-mcp-muted">Let Claude Code and other MCP clients read and change your collections, environments and history with an API key.</div>
+          <div className="rq-mcp-muted">Let Claude Code, Codex and other MCP clients read and change your collections, environments and history with an API key.</div>
           {signedOut && <div className="rq-mcp-muted" style={{ marginTop: 4 }}>Sign in to a Requara server to turn this on.</div>}
           {save.isError && <div className="rq-mcp-err" role="alert">Couldn't save. Check your connection and try again.</div>}
           {!on && wasOn && (
@@ -93,13 +98,14 @@ function McpSetup() {
   const qc = useQueryClient();
   const cliUrl = useCliDownloadUrl();
   const [scopes, setScopes] = useState(MCP_SCOPES.filter(([, c]) => c).map(([s]) => s));
-  const [name, setName] = useState("Claude Code on laptop");
+  const [name, setName] = useState("AI assistant on laptop");
   const [days, setDays] = useState(90);
+  const [assistant, setAssistant] = useState("claude");
   const [copied, setCopied] = useState<"" | "ok" | "fail">("");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const create = useMutation({
-    mutationFn: () => post<{ key: string; apiKey: ApiKey }>("/api/me/keys", { name: name.trim() || "Claude Code on laptop", scopes, expiresInDays: days }),
+    mutationFn: () => post<{ key: string; apiKey: ApiKey }>("/api/me/keys", { name: name.trim() || "AI assistant on laptop", scopes, expiresInDays: days }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["keys"] }),
   });
   const made = create.data;
@@ -108,7 +114,7 @@ function McpSetup() {
   const copy = async () => {
     let ok = true;
     try {
-      await navigator.clipboard.writeText(mcpCommand(server, key));
+      await navigator.clipboard.writeText(mcpCommand(assistant, server, key));
     } catch {
       ok = false;
     }
@@ -167,9 +173,10 @@ function McpSetup() {
         <div className="rq-mcp-num">2</div>
         <div>
           <div className="rq-mcp-st">Run this in a terminal</div>
+          <Segmented value={assistant} onChange={(v) => { setAssistant(v); setCopied(""); }} options={ASSISTANTS} style={{ marginBottom: 8 }} />
           <div className="rq-mcp-cmd">
             <code>
-              claude mcp add requara -- requara-cli mcp --server <b>{server}</b> --key <b>{key}</b>
+              {assistant} mcp add requara -- requara-cli mcp <span className="rq-mcp-flag">--server</span> <b>{server}</b> <span className="rq-mcp-flag">--key</span> <b>{key}</b>
             </code>
             <Button size="small" onClick={copy}>
               {copied === "ok" ? "Copied" : copied === "fail" ? "Copy failed" : "Copy"}
