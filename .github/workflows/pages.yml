@@ -38,7 +38,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      # The self-host page's Compose file and values.yaml are copies of server/deploy.
+      # The website's Compose file and values.yaml are copies of server/deploy.
       - name: Test this pull request's website
         if: github.event_name == 'pull_request'
         run: cd site && npm ci --no-audit --no-fund && npm test

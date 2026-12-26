@@ -90,7 +90,7 @@ test('the self-host page names the newest server release that has its bundle', (
   assert.equal(pickServer([{ ...s3, prerelease: true }, s2]), s2);
 });
 
-// The self-host page's single-file Compose setup and example values.yaml are copies: they
+// The website's single-file Compose setup and example values.yaml are copies: they
 // have to stay in step with server/deploy, which they are copied from.
 const deploy = path.join(root, '../server/deploy');
 const quickstart = path.join(root, 'src/content/quickstart');
@@ -135,11 +135,10 @@ test('the example values.yaml only sets what the chart has', () => {
   assert.deepEqual(keys(path.join(quickstart, 'values.yaml')).filter((k) => !known.includes(k)), []);
 });
 
-test('the self-host page shows both files in full', () => {
-  const html = pages.get(BASE + 'self-host/');
-  for (const name of ['docker-compose.yml', 'values.yaml']) {
-    const block = html.match(new RegExp(`<pre tabindex="0" aria-label="${name}">([\\s\\S]*?)</pre>`))[1];
+test('the self-host page and the docs show both files in full', () => {
+  for (const [page, name] of [['self-host/', 'docker-compose.yml'], ['self-host/', 'values.yaml'], ['docs/docker-compose/', 'docker-compose.yml'], ['docs/helm/', 'values.yaml']]) {
+    const block = pages.get(BASE + page).match(new RegExp(`<pre tabindex="0" aria-label="${name}">([\\s\\S]*?)</pre>`))[1];
     const shown = block.split('</span><span class="l">').map(text).join('\n') + '\n';
-    assert.equal(shown, fs.readFileSync(path.join(quickstart, name), 'utf8'), name);
+    assert.equal(shown, fs.readFileSync(path.join(quickstart, name), 'utf8'), `${page} ${name}`);
   }
 });
