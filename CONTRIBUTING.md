@@ -18,7 +18,7 @@ site/         The website and its docs
 action.yml    The GitHub Action that runs a collection; its script and tests are in packaging/action
 packaging/    What the action and the desktop packages need
 branding/     Logo SVGs and icongen, which renders every app icon from them
-docs/         README screenshots (web-dark, web-light, desktop-dark, desktop-light)
+docs/         README screenshots (web-dark, web-light, desktop-dark, desktop-light) and checklists
 dev/          Local development only: docker-compose for Postgres, Keycloak (local test IdP), S3, Mailpit, scripts
 .github/      CI, PR-title check, releases
 ```
@@ -175,6 +175,15 @@ python3 dev/scripts/e2e_desktop_signin.py http://localhost:18080   # the server'
 
 The website and its docs are in `site/`. Before calling a change to them done, go through the
 [website checklist](site/CHECKLIST.md).
+
+## Checklists
+
+- [Testing before a merge](docs/checklists/testing.md)
+- [Checking a release](docs/checklists/release.md)
+- [Testing desktop updates](docs/checklists/desktop-updates.md)
+- [Writing style](docs/checklists/writing-style.md)
+- [Updating feature pages](docs/checklists/feature-pages.md)
+- [Keeping the self-hosting files in sync](docs/checklists/self-hosting-files.md)
 
 ## Releases
 
