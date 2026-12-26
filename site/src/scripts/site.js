@@ -25,7 +25,7 @@ function heroSrc(t){if(!hv)return;const sfx=t==='light'?'-light':'';const want=B
 function applyTheme(){const t=pick||sys();const h=document.documentElement;
   tb.setAttribute('aria-label','Switch to '+(t==='light'?'dark':'light')+' theme');
   if(h.dataset.theme!==t&&!RM){h.classList.add('theming');setTimeout(()=>h.classList.remove('theming'),300)}
-  h.dataset.theme=t;$$('.shot-web').forEach(i=>i.src=B+'img/web-'+t+'.png');$$('.shot-desk').forEach(i=>i.src=B+'img/desktop-'+t+'.png');heroSrc(t)}
+  h.dataset.theme=t;$$('.shot-web').forEach(i=>i.src=B+'img/web-'+t+'.png');$$('.shot-desk').forEach(i=>i.src=B+'img/desktop-'+t+'.png');$$('.shot-desk-phone').forEach(s=>s.srcset=B+'img/features/desktop-'+t+'-phone.webp');heroSrc(t)}
 LQ.addEventListener('change',applyTheme);
 /* picking the system's own theme goes back to following it */
 tb.onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';pick=t===sys()?null:t;
