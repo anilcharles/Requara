@@ -17,13 +17,11 @@
 .fp-body td{padding:10px 14px 10px 0;border-bottom:1px solid var(--line);color:var(--dim);vertical-align:top}
 .fp-body td:first-child{color:var(--text);font-weight:600}
 .fp-body .code{margin:16px 0 22px}
-.fp-shot{margin:28px 0}
+.fp-shot{margin:24px 0 8px}
+.fp-shot a,.fp-shot picture{display:block}
 .fp-shot img{display:block;width:100%;height:auto;border:1px solid var(--line2);border-radius:12px}
-.fp-shot figcaption{margin-top:10px;font:400 13px var(--sans);color:var(--mute)}
-.fp-shot a{display:block}
 [data-theme="dark"] .fp-shot .on-light,[data-theme="light"] .fp-shot .on-dark{display:none}
-.fp-body>:first-child{padding-top:16px}
-.fp-body>.fp-shot:first-child{margin-top:12px}
+.fp-b:first-child h2{border-top:0;margin-top:24px}
 .fp-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:20px}
 .fp-card{display:block;border:1px solid var(--line2);border-radius:12px;padding:22px 24px;background:var(--canvas);text-decoration:none;transition:border-color var(--t-fast)}
 .fp-card:hover{border-color:var(--mute)}

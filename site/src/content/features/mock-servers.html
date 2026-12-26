@@ -1,10 +1,10 @@
-<p>A mock server answers requests with the example responses in an API's OpenAPI document. Client teams can build against it before the backend exists.</p>
-{{shot:mocks|The Mock servers page with three mock servers, their addresses, call counts and a live log of calls|Mock servers and their recent calls.}}
-<h2>Creating one</h2>
-<p>Choose an API, give the mock server a name and use the address that Requara shows. Each mock server can be switched on and off.</p>
-<h2>Testing failure cases</h2>
-<ul><li><b>Added latency</b> delays each response, up to 10 seconds.</li><li><b>Error injection</b> answers a chosen share of calls with status 500.</li><li>Send the header <code>Prefer: code=402</code> to receive a specific documented response.</li></ul>
-<h2>Call log</h2>
-<p>The web app and the desktop app list recent calls, with the method, path, status and mock server.</p>
-<h2>Without a team server</h2>
-<p>In My workspace, mock servers run in your browser and answer requests sent from the web app. In the desktop app without sign-in, they run on your computer, on <code>127.0.0.1</code>, and answer with the latest response in History for the same method and path.</p>
+<section class="fp-b">
+<h2>Build against an API that does not exist yet</h2>
+<p>A mock server answers with the examples in your OpenAPI design, so front-end and client teams can start before the backend is ready.</p>
+{{shot:mocks|Mock servers with their addresses, call counts and status}}
+</section>
+<section class="fp-b">
+<h2>Rehearse failures safely</h2>
+<p>Add delay or errors to a mock server and see how your application copes, without touching a real service.</p>
+
+</section>

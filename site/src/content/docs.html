@@ -7,11 +7,11 @@
           <h5>Getting started</h5>
           <a href="#d-intro" aria-current="true">Introduction</a><a href="#d-install">Install</a><a href="#d-first">First request</a>
           <h5>API client</h5>
-          <a href="#d-env">Environments and variables</a><a href="#d-auth">Auth</a><a href="#d-coll">Collections and scripts</a><a href="#d-versions">Version history</a><a href="#d-import">Import and export</a><a href="#d-console">Console and timeline</a><a href="#d-snippets">Code snippets</a>
+          <a href="#d-requests">Requests and responses</a><a href="#d-env">Environments and variables</a><a href="#d-auth">Auth</a><a href="#d-coll">Collections and scripts</a><a href="#d-versions">Version history</a><a href="#d-import">Import and export</a><a href="#d-console">Console and timeline</a><a href="#d-snippets">Code snippets</a>
           <h5>API design</h5>
           <a href="#d-design">Design and publish an API</a>
           <h5>Testing and automation</h5>
-          <a href="#d-runner">Collection Runner</a><a href="#d-monitors">Monitors</a><a href="#d-cli">Command line (requara-cli)</a><a href="#d-agent">Local agent (requara-agent)</a>
+          <a href="#d-runner">Collection Runner</a><a href="#d-mocks">Mock servers</a><a href="#d-monitors">Monitors</a><a href="#d-cli">Command line (requara-cli)</a><a href="#d-agent">Local agent (requara-agent)</a>
           <h5>AI assistants</h5>
           <a href="#d-ask">Ask Requara</a><a href="#d-mcp">Claude Code (MCP)</a>
           <h5>Desktop app</h5>
@@ -49,6 +49,17 @@
         <h2 id="d-first">First request</h2>
         <ol><li>In Collections, create a collection named <code>Fieldline Shipments</code>, and pick the Staging environment in the top bar.</li><li>Add a request <code>List shipments</code> with the method <code>GET</code> and the URL <code>{{base_url}}/v2/shipments</code>.</li><li>Press Send (<code>⌘ Enter</code> on macOS, <code>Ctrl Enter</code> elsewhere). A list of shipments comes back with <code>200 OK</code>.</li><li>Add a request <code>Create shipment</code> with the method <code>POST</code> and the URL <code>{{base_url}}/v2/shipments</code>, edit one value in its JSON body, and press Send. The new shipment comes back with <code>201 Created</code> and its id.</li><li>Read the response: status, time and size, then Body, Headers, Cookies and Timeline.</li><li>If a send fails, <b>Ask why</b> on the response puts the question to <a href="#d-ask">Ask Requara</a>, once it is set up.</li></ol>
         <div class="code"><div class="code-h"><span>request</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">GET</span> {{base_url}}/v2/shipments</span><span class="l">Accept: application/json</span></pre></div>
+
+        <h2 id="d-requests">Requests and responses</h2>
+        <p>Choose the method, enter the address, set parameters, headers, authentication and body, and select <b>Send</b>.</p>
+        <table><thead><tr><th>Protocol</th><th>How to use it</th></tr></thead><tbody>
+          <tr><td>HTTP</td><td>Send a JSON, URL-encoded or raw body. The web app also sends form data and binary bodies.</td></tr>
+          <tr><td>GraphQL</td><td>In the web app, and for team requests in the desktop app, send a JSON body that holds the query and its variables. A request kept on your computer takes the query alone.</td></tr>
+          <tr><td>WebSocket</td><td>See <a href="#d-coll">WebSocket requests</a>.</td></tr>
+          <tr><td>Server-sent events</td><td>In the web app, a <code>text/event-stream</code> response is listed event by event.</td></tr>
+        </tbody></table>
+        <p>You can save a response as an example, which is kept with its request. In the web app, and in the desktop app signed in to a server, cookies that a site sets are kept and sent with later requests to it, and you can view and delete them by domain. In My workspace on the web this needs the <a href="#d-agent">local agent</a>.</p>
+        <p>The command palette (<code>⌘K</code> on macOS, <code>Ctrl K</code> elsewhere) opens a page, request or API by name.</p>
 
         <h2 id="d-env">Environments and variables</h2>
         <p>An environment is a named set of variables, such as <code>Staging</code> and <code>Production</code>. Pick the active one in the top bar; <code>{{name}}</code> anywhere in a request (URL, params, headers, body, auth) resolves from it when you send. Switch the environment and the same request runs against another server.</p>
@@ -147,11 +158,18 @@
 
         <h2 id="d-runner">Collection Runner</h2>
         <p>The Runner sends a collection's requests in order, for any number of iterations. Give it a CSV or JSON data file and each row becomes one iteration; its columns become variables.</p>
+        <p>In the web app you can also set the delay between iterations, stop at the first failure and export the results.</p>
         <div class="code"><div class="code-h"><span>users.csv</span><button class="copy">Copy</button></div><pre><span class="l">email,role</span><span class="l">ana@example.com,admin</span><span class="l">sam@example.com,viewer</span></pre></div>
         <p>With this file, <code>{{email}}</code> and <code>{{role}}</code> resolve to each row in turn. To run a collection from a terminal or CI, use <a href="#d-cli">requara-cli</a>.</p>
 
+        <h2 id="d-mocks">Mock servers</h2>
+        <p>A mock server answers requests with the example responses in an API's OpenAPI document. Create one on the <b>Mock servers</b> page: choose an API, give it a name and use the address that Requara shows. Each mock server can be switched on and off.</p>
+        <ul><li><b>Added latency</b> delays each response, up to 10 seconds.</li><li><b>Error injection</b> answers a chosen share of calls with status 500.</li><li>Send the header <code>Prefer: code=402</code> to receive a specific documented response.</li></ul>
+        <p>The web app and the desktop app list recent calls. In My workspace, mock servers run in your browser and answer requests sent from the web app. In the desktop app without sign-in, they run on your computer, on <code>127.0.0.1</code>, and answer with the latest response in History for the same method and path.</p>
+
         <h2 id="d-monitors">Monitors</h2>
         <p>A monitor runs a collection on the server on a schedule, from every 5 minutes to every week, and emails the addresses you give when a test fails or a request errors.</p>
+        <p>Choose the collection, the environment and the interval. A monitor can be paused, or run at once with <b>Run now</b>. Open a run to see each request with its status, time and test results.</p>
         <div class="callout"><b>Monitor emails need SMTP</b> on the server: set <code>SMTP_ADDR</code>.</div>
 
         <h2 id="d-cli">Command line (requara-cli)</h2>

@@ -1,10 +1,15 @@
-<p>Your team shares collections, environments, APIs, mock servers and monitors in workspaces on a server that you host. Members are owners, editors or viewers.</p>
-<h2>Sign-in</h2>
-<p>People sign in with Google, Microsoft, GitHub, GitLab, any OpenID Connect or SAML provider such as Okta, Auth0 or Keycloak, or an email link. You can restrict who may join by email domain, GitHub organization or invitation.</p>
-<h2>Administration</h2>
-<p>The admin console manages users, invitations, workspaces, provisioning, admin tokens and settings. Administrators are named in the server's configuration and cannot be promoted from the browser.</p>
-{{shot:users|The Users page of the admin console|Users in the admin console.}}
-<ul><li><b>SCIM 2.0</b> creates and deactivates accounts from your identity provider.</li><li>The <b>Admin API</b> automates administration with an admin token.</li></ul>
-<h2>Audit log</h2>
-<p>The audit log records sign-ins, membership, keys, settings and publishing, and changes to collections, requests, environments, mock servers, monitors and APIs. It is kept for 365 days unless you change it, and can be exported as CSV.</p>
-{{shot:admin|The audit log with sign-ins and changes, each with its time, person and address|The audit log.}}
+<section class="fp-b">
+<h2>One shared workspace, on your own server</h2>
+<p>Colleagues work from the same collections, environments and APIs, with owners, editors and viewers.</p>
+{{shot:users|The users of a server in the admin console}}
+</section>
+<section class="fp-b">
+<h2>Sign in with the accounts you already have</h2>
+<p>Use Google, Microsoft, GitHub, GitLab, OpenID Connect, SAML or email links. SCIM creates and deactivates accounts from your identity provider.</p>
+
+</section>
+<section class="fp-b">
+<h2>Answer who changed what</h2>
+<p>The audit log records sign-ins and changes, with the person and the time, and exports to CSV.</p>
+{{shot:admin|The audit log listing sign-ins and changes}}
+</section>
