@@ -564,7 +564,11 @@ impl RequaraApp {
             |this, r| {
                 this.mcp.busy = false;
                 match r {
-                    Ok(key) => this.mcp.created = Some(key),
+                    Ok(key) => {
+                        this.mcp.created = Some(key);
+                        // The command changed, so it has not been copied.
+                        this.mcp.copied = false;
+                    }
                     Err(_) => {
                         this.mcp.error = Some(
                             "Couldn't create the key. You may not have permission to create API keys; ask your admin."

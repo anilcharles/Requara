@@ -176,7 +176,7 @@ function McpSetup() {
           <Segmented value={assistant} onChange={(v) => { setAssistant(v); setCopied(""); }} options={ASSISTANTS} style={{ marginBottom: 8 }} />
           <div className="rq-mcp-cmd">
             <code>
-              {assistant} mcp add requara -- requara-cli mcp <span className="rq-mcp-flag">--server</span> <b>{server}</b> <span className="rq-mcp-flag">--key</span> <b>{key}</b>
+              {assistant} mcp add requara <span className="rq-mcp-flag">--</span> requara-cli mcp <span className="rq-mcp-flag">--server</span> <b>{server}</b> <span className="rq-mcp-flag">--key</span> <b>{key}</b>
             </code>
             <Button size="small" onClick={copy}>
               {copied === "ok" ? "Copied" : copied === "fail" ? "Copy failed" : "Copy"}
