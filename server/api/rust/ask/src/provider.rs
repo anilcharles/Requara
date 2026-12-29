@@ -6,7 +6,7 @@
 use std::{collections::BTreeMap, sync::OnceLock, time::Duration};
 
 use anthropic::{
-    ApiErrorKind, CallError, Client, ClientBuilder, StreamError,
+    ApiErrorKind, CallError, Client, ClientBuilder, ConfigError, StreamError,
     types::messages::{
         CacheControl, ContentBlock, EffortLevel, MessageCreateParams, MessageParam, OutputConfig,
         StopReason, Tool, ToolInputSchema, ToolResultBlockParam,
@@ -154,7 +154,17 @@ impl Provider {
         if !self.address.is_empty() {
             b = b.base_url(&self.address);
         }
-        b.build().map_err(|_| self.status(401))
+        // Only the kind of error is used: its text could quote the key.
+        b.build().map_err(|e| match e {
+            ConfigError::InvalidHeaderValue { .. } => Fail::new(
+                "key_refused",
+                "The key has characters that a key can't have. Enter it again",
+            ),
+            _ => Fail::new(
+                "setup_failed",
+                format!("The connection to {} couldn't be set up", self.kind.name()),
+            ),
+        })
     }
 
     fn request(&self, method: reqwest::Method, url: &str) -> Result<reqwest::RequestBuilder, Fail> {
