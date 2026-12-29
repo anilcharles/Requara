@@ -93,6 +93,9 @@ pub(super) struct Ask {
     shown: String,
     input: Entity<TextareaState>,
     pick: Option<Pick>,
+    /// The menu that was open when its button was pressed. The press closes it, as one outside
+    /// it, and the click then leaves it closed.
+    pick_left: Option<Pick>,
     /// What the organization's server offers, when it has said so.
     info: Option<api::AskInfo>,
     info_at: Option<Instant>,
@@ -151,6 +154,7 @@ impl Ask {
             shown: String::new(),
             input,
             pick: None,
+            pick_left: None,
             info: None,
             info_at: None,
             last_response: HashMap::new(),
@@ -175,6 +179,17 @@ impl Ask {
             Some(Item::Answer(a)) => Some(a),
             _ => None,
         }
+    }
+
+    /// Opens or closes a menu from its button.
+    fn toggle_pick(&mut self, which: Pick) {
+        let was_open = self.pick == Some(which) || self.pick_left.take() == Some(which);
+        self.pick = (!was_open).then_some(which);
+    }
+
+    /// Closes the open menu without a choice; whether there was one.
+    pub(super) fn close_pick(&mut self) -> bool {
+        self.pick.take().is_some()
     }
 
     /// Stops the answer being made. What it said stays.
@@ -1463,14 +1478,19 @@ impl RequaraApp {
                 .hover(move |d| d.bg(hover).text_color(text))
                 .child(div().min_w_0().truncate().child(value))
                 .child(glyph("chevron-down", 12., p.dim))
+                // Before the open menu hears that the press is outside it. Not on the whole
+                // window, as the other menus do: the drawer covers it.
+                .capture_any_mouse_down(
+                    cx.listener(|this, _, _, _| this.ask.pick_left = this.ask.pick),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let same = this.ask.pick == Some(which);
-                    this.ask.pick = (!same).then_some(which);
+                    this.ask.toggle_pick(which);
                     cx.notify();
                 }))
         };
         let row = |id: String, name: String, on: bool| {
-            menu_key_item(SharedString::from(id), name.clone(), p)
+            menu_key_item(SharedString::from(id.clone()), name.clone(), p)
+                .debug_selector(move || id)
                 .role(Role::MenuItemRadio)
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
                 .child(
@@ -1488,16 +1508,8 @@ impl RequaraApp {
                     .left_0()
                     .w(px(width))
                     .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                        this.ask.pick = None;
+                        this.ask.close_pick();
                         cx.notify();
-                    }))
-                    .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                        if e.keystroke.key == "escape" {
-                            cx.stop_propagation();
-                            this.ask.pick = None;
-                            this.ask.focus_due = true;
-                            cx.notify();
-                        }
                     }))
                     .children(rows),
             )

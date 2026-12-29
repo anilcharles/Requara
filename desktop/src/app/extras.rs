@@ -393,6 +393,7 @@ impl RequaraApp {
             return;
         }
         self.menu = None;
+        self.ask.close_pick();
         match &d {
             Dialog::Search => {
                 self.extras.search.update(cx, |s, cx| {
