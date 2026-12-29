@@ -7152,6 +7152,7 @@ impl Render for RequaraApp {
                     }
                 }),
             )
+            .child(Self::ask_press_watch(cx))
             .children(banner)
             .child(
                 // The sidebar runs the full height; the chrome row and the inset card sit beside it.

@@ -1154,6 +1154,12 @@ impl MenuScroll {
         self
     }
 
+    /// Records where the panel is drawn.
+    pub fn mark_spot(mut self, spot: &Spot) -> Self {
+        self.panel = self.panel.child(mark_spot(spot));
+        self
+    }
+
     /// A mouse press outside the panel.
     pub fn on_mouse_down_out(
         mut self,

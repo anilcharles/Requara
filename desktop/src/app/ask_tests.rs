@@ -67,16 +67,24 @@ fn model(tool: &'static str, args: String) -> TestServer {
 
 /// The window with "List" saved in the collection "Users" and open, its chat answered by `server`.
 fn with_provider(cx: &mut TestAppContext, server: &TestServer) -> (App, VisualTestContext) {
+    let doc = RequestDoc {
+        id: "r1".into(),
+        url: "https://x.test/users".into(),
+        ..RequestDoc::new_local("List")
+    };
+    with_request(cx, server, doc)
+}
+
+fn with_request(
+    cx: &mut TestAppContext,
+    server: &TestServer,
+    doc: RequestDoc,
+) -> (App, VisualTestContext) {
     let mut ws = LocalWorkspace::default();
     let c = ws.create_collection("Users");
     let place = Place {
         collection: c,
         folder: None,
-    };
-    let doc = RequestDoc {
-        id: "r1".into(),
-        url: "https://x.test/users".into(),
-        ..RequestDoc::new_local("List")
     };
     ws.add_request(&place, doc).unwrap();
     ws.save().unwrap();
@@ -456,6 +464,20 @@ fn the_menus_close_without_a_choice(cx: &mut TestAppContext) {
             is(cx, Some(other_pick), "the other's button");
             click(cx, other);
             is(cx, None, "the other's button again");
+
+            // Pressed and let go elsewhere: closed, and the next key on the button opens it.
+            click(cx, button);
+            let left = MouseButton::Left;
+            let on = cx.debug_bounds(button).unwrap().center();
+            cx.simulate_mouse_down(on, left, Modifiers::default());
+            cx.simulate_mouse_up(above, left, Modifiers::default());
+            is(cx, None, "a press that isn't a click");
+            app.update(cx, |app, _| {
+                app.ask
+                    .toggle_pick(pick, &ClickEvent::Keyboard(Default::default()))
+            });
+            is(cx, Some(pick), "a key on its button");
+            cx.simulate_keystrokes("escape");
         }
     }
     // A choice is still a choice.
@@ -464,5 +486,36 @@ fn the_menus_close_without_a_choice(cx: &mut TestAppContext) {
     app.update(cx, |app, _| {
         assert!(app.ask.pick.is_none());
         assert_eq!(app.ask_choice().unwrap().1, "low");
+    });
+}
+
+/// A disabled field keeps the presses on it to itself; the menu closes all the same.
+#[gpui::test]
+fn a_press_on_a_disabled_field_closes_the_menu(cx: &mut TestAppContext) {
+    let server = model("list_collections", "{}".into());
+    let doc = RequestDoc {
+        url: "wss://x.test/live".into(),
+        ..RequestDoc::new_websocket()
+    };
+    let (app, mut cx) = with_request(cx, &server, doc);
+    let cx = &mut cx;
+    cx.simulate_resize(gpui_kit::size(px(1600.), px(900.)));
+    cx.update(|window, cx| app.update(cx, |app, cx| app.open_ask(window, cx)));
+    app.update(cx, |app, _| {
+        app.ask.mine.providers[0].models[0].efforts = vec!["low".into(), "medium".into()];
+        let ws = app.editors[app.active].ws.as_mut().unwrap();
+        ws.state = super::super::websocket::WsState::Open;
+        assert!(app.ws_url_fixed(app.editor().unwrap()));
+    });
+    click(cx, "ask-effort");
+    app.update(cx, |app, _| assert!(app.ask.pick == Some(Pick::Effort)));
+    // The address, left of the button.
+    let connect = cx.debug_bounds("ws-connect").unwrap();
+    let address = gpui_kit::point(connect.left() - px(80.), connect.center().y);
+    cx.simulate_click(address, Modifiers::default());
+    frame(cx);
+    app.update(cx, |app, _| {
+        assert!(app.ask.pick.is_none());
+        assert_eq!(app.ask_choice().unwrap().1, "medium");
     });
 }
