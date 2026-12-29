@@ -14,7 +14,7 @@ futures = "0.3.34"
 hex = "0.4"
 percent-encoding = "2"
 regex = "1.13.2"
-# The binary picks the TLS crypto provider (ring in the server, the reqwest default in the desktop app).
+# The binary picks the TLS crypto provider (ring in the server, aws-lc-rs in the desktop app).
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider", "stream"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }

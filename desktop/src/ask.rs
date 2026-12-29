@@ -205,6 +205,13 @@ fn address_of(kind: Kind, typed: &str) -> Result<String, Fail> {
     }
 }
 
+/// The process's TLS provider, which Anthropic's client takes and doesn't bring itself. It is the
+/// one reqwest uses for everything else here.
+fn install_tls() {
+    // An error means that there is one already.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+}
+
 /// The provider with the key typed, or with the stored one when the address is still the same: a
 /// key only goes to the address it was given for.
 async fn provider(
@@ -228,6 +235,7 @@ async fn provider(
     if key.is_empty() && kind.needs_key() {
         return Err(Fail::new("key_refused", "Enter the key first"));
     }
+    install_tls();
     Ok(Provider { kind, address, key })
 }
 
@@ -238,7 +246,15 @@ pub async fn check(
     key: String,
     saved: Option<Saved>,
 ) -> Result<Checked, Fail> {
-    let address = address_of(kind, &address)?;
+    check_at(kind, address_of(kind, &address)?, key, saved).await
+}
+
+async fn check_at(
+    kind: Kind,
+    address: String,
+    key: String,
+    saved: Option<Saved>,
+) -> Result<Checked, Fail> {
     let p = provider(kind, address.clone(), &key, saved.as_ref()).await?;
     let models = p.models().await?;
     let new_key = !key.trim().is_empty();
@@ -842,6 +858,18 @@ mod tests {
             name.into(),
             requests.iter().map(|r| r.to_string()).collect(),
         )
+    }
+
+    #[test]
+    fn a_key_is_refused_by_anthropic_and_not_before_it_is_asked() {
+        let server = TestServer::start(|_| Reply::json(401, "{}"));
+        let key = "sk-ant-not-a-key".to_string();
+        let work = spawn(check_at(Kind::Anthropic, server.url.clone(), key, None));
+        let fail = work.blocking_recv().unwrap().unwrap_err();
+        let seen = server.drain();
+        assert_eq!(seen.len(), 1, "{fail:?}");
+        assert!(seen[0].target.starts_with("/v1/models"), "{seen:?}");
+        assert_eq!(fail.code, "key_refused");
     }
 
     #[test]
