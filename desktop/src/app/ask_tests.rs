@@ -67,16 +67,24 @@ fn model(tool: &'static str, args: String) -> TestServer {
 
 /// The window with "List" saved in the collection "Users" and open, its chat answered by `server`.
 fn with_provider(cx: &mut TestAppContext, server: &TestServer) -> (App, VisualTestContext) {
+    let doc = RequestDoc {
+        id: "r1".into(),
+        url: "https://x.test/users".into(),
+        ..RequestDoc::new_local("List")
+    };
+    with_request(cx, server, doc)
+}
+
+fn with_request(
+    cx: &mut TestAppContext,
+    server: &TestServer,
+    doc: RequestDoc,
+) -> (App, VisualTestContext) {
     let mut ws = LocalWorkspace::default();
     let c = ws.create_collection("Users");
     let place = Place {
         collection: c,
         folder: None,
-    };
-    let doc = RequestDoc {
-        id: "r1".into(),
-        url: "https://x.test/users".into(),
-        ..RequestDoc::new_local("List")
     };
     ws.add_request(&place, doc).unwrap();
     ws.save().unwrap();
@@ -377,5 +385,137 @@ fn each_workspace_has_its_own_chat(cx: &mut TestAppContext) {
         assert_eq!(app.ask.input.read(cx).value(), "typed");
         assert_eq!(app.ask.chat().items.len(), 2);
         assert_eq!(app.ask.chats.len(), 1);
+    });
+}
+
+/// The menus of the model and the effort close without a choice: on a click elsewhere, on
+/// Escape, which leaves the panel open, and on their own button. Opening one closes the other.
+#[gpui::test]
+fn the_menus_close_without_a_choice(cx: &mut TestAppContext) {
+    let server = model("list_collections", "{}".into());
+    let (app, mut cx) = with_provider(cx, &server);
+    let cx = &mut cx;
+    let all = || ["low", "medium", "high"].map(String::from).to_vec();
+    app.update(cx, |app, _| {
+        let models = &mut app.ask.mine.providers[0].models;
+        models[0].efforts = all();
+        models.push(requara_ask::provider::Model {
+            id: "other".into(),
+            name: "Other".into(),
+            efforts: all(),
+            ..Default::default()
+        });
+        let ws = app.ask_workspace().unwrap();
+        let chosen = Choice {
+            model: app.ask_offers()[1].id.clone(),
+            effort: "high".into(),
+        };
+        app.ask.mine.choices.insert(ws, chosen);
+    });
+    let buttons = [
+        ("ask-model", Pick::Model, "ask-effort", Pick::Effort),
+        ("ask-effort", Pick::Effort, "ask-model", Pick::Model),
+    ];
+    // Beside the page, and over it in a narrow window.
+    for width in [1600., 1000.] {
+        cx.simulate_resize(gpui_kit::size(px(width), px(900.)));
+        cx.update(|window, cx| app.update(cx, |app, cx| app.open_ask(window, cx)));
+        frame(cx);
+        let before = app.update(cx, |app, _| app.ask_choice());
+        assert!(before.as_ref().is_some_and(|(_, e)| e == "high"));
+        let is = |cx: &mut VisualTestContext, pick: Option<Pick>, what: &str| {
+            frame(cx);
+            app.update(cx, |app, _| {
+                assert!(app.ask.pick == pick, "{what} at {width}");
+                assert!(app.ask.open, "{what} at {width}: the panel stays");
+                assert!(app.ask_choice() == before, "{what} at {width}: the choice");
+            });
+        };
+        for (button, pick, other, other_pick) in buttons {
+            click(cx, button);
+            is(cx, Some(pick), "its button");
+            let log = cx.debug_bounds("ask-log").unwrap();
+            let above = gpui_kit::point(log.center().x, log.top() + px(20.));
+            cx.simulate_click(above, Modifiers::default());
+            is(cx, None, "a click elsewhere");
+
+            click(cx, button);
+            // A press on the menu's own edge is inside it.
+            let at = cx.debug_bounds(button).unwrap().origin;
+            let inside = gpui_kit::point(log.left() + px(30.), at.y - px(9.));
+            cx.simulate_click(inside, Modifiers::default());
+            is(cx, Some(pick), "a click on its edge");
+            cx.simulate_keystrokes("escape");
+            is(cx, None, "Escape");
+            cx.update(|window, cx| {
+                let input = app.read(cx).ask.input.focus_handle(cx);
+                assert!(
+                    input.is_focused(window),
+                    "Escape: the text box has the focus"
+                );
+            });
+
+            click(cx, button);
+            click(cx, button);
+            is(cx, None, "its button again");
+            click(cx, button);
+            is(cx, Some(pick), "its button, once more");
+            click(cx, other);
+            is(cx, Some(other_pick), "the other's button");
+            click(cx, other);
+            is(cx, None, "the other's button again");
+
+            // Pressed and let go elsewhere: closed, and the next key on the button opens it.
+            click(cx, button);
+            let left = MouseButton::Left;
+            let on = cx.debug_bounds(button).unwrap().center();
+            cx.simulate_mouse_down(on, left, Modifiers::default());
+            cx.simulate_mouse_up(above, left, Modifiers::default());
+            is(cx, None, "a press that isn't a click");
+            app.update(cx, |app, _| {
+                app.ask
+                    .toggle_pick(pick, &ClickEvent::Keyboard(Default::default()))
+            });
+            is(cx, Some(pick), "a key on its button");
+            cx.simulate_keystrokes("escape");
+        }
+    }
+    // A choice is still a choice.
+    click(cx, "ask-effort");
+    click(cx, "ask-effort:low");
+    app.update(cx, |app, _| {
+        assert!(app.ask.pick.is_none());
+        assert_eq!(app.ask_choice().unwrap().1, "low");
+    });
+}
+
+/// A disabled field keeps the presses on it to itself; the menu closes all the same.
+#[gpui::test]
+fn a_press_on_a_disabled_field_closes_the_menu(cx: &mut TestAppContext) {
+    let server = model("list_collections", "{}".into());
+    let doc = RequestDoc {
+        url: "wss://x.test/live".into(),
+        ..RequestDoc::new_websocket()
+    };
+    let (app, mut cx) = with_request(cx, &server, doc);
+    let cx = &mut cx;
+    cx.simulate_resize(gpui_kit::size(px(1600.), px(900.)));
+    cx.update(|window, cx| app.update(cx, |app, cx| app.open_ask(window, cx)));
+    app.update(cx, |app, _| {
+        app.ask.mine.providers[0].models[0].efforts = vec!["low".into(), "medium".into()];
+        let ws = app.editors[app.active].ws.as_mut().unwrap();
+        ws.state = super::super::websocket::WsState::Open;
+        assert!(app.ws_url_fixed(app.editor().unwrap()));
+    });
+    click(cx, "ask-effort");
+    app.update(cx, |app, _| assert!(app.ask.pick == Some(Pick::Effort)));
+    // The address, left of the button.
+    let connect = cx.debug_bounds("ws-connect").unwrap();
+    let address = gpui_kit::point(connect.left() - px(80.), connect.center().y);
+    cx.simulate_click(address, Modifiers::default());
+    frame(cx);
+    app.update(cx, |app, _| {
+        assert!(app.ask.pick.is_none());
+        assert_eq!(app.ask_choice().unwrap().1, "medium");
     });
 }

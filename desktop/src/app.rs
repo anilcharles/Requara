@@ -2917,6 +2917,11 @@ impl RequaraApp {
                     cx.notify();
                     return true;
                 }
+                if this.ask.close_pick() {
+                    this.ask.focus_due = true;
+                    cx.notify();
+                    return true;
+                }
                 let panel = !own && this.dialog.is_none() && this.design_panel_open();
                 if panel {
                     this.design.close_panels();
@@ -7147,6 +7152,7 @@ impl Render for RequaraApp {
                     }
                 }),
             )
+            .child(Self::ask_press_watch(cx))
             .children(banner)
             .child(
                 // The sidebar runs the full height; the chrome row and the inset card sit beside it.

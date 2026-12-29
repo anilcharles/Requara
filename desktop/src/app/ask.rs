@@ -93,6 +93,10 @@ pub(super) struct Ask {
     shown: String,
     input: Entity<TextareaState>,
     pick: Option<Pick>,
+    /// The menu that the latest press closed: a click on its own button leaves it closed.
+    pick_left: Option<Pick>,
+    /// Where the open menu is.
+    pick_spot: Spot,
     /// What the organization's server offers, when it has said so.
     info: Option<api::AskInfo>,
     info_at: Option<Instant>,
@@ -151,6 +155,8 @@ impl Ask {
             shown: String::new(),
             input,
             pick: None,
+            pick_left: None,
+            pick_spot: Spot::default(),
             info: None,
             info_at: None,
             last_response: HashMap::new(),
@@ -175,6 +181,20 @@ impl Ask {
             Some(Item::Answer(a)) => Some(a),
             _ => None,
         }
+    }
+
+    /// Opens or closes a menu from its button. The press of a click has closed it already when
+    /// it was open; a key has no press.
+    fn toggle_pick(&mut self, which: Pick, e: &ClickEvent) {
+        let left = self.pick_left.take();
+        let left = left.filter(|_| !matches!(e, ClickEvent::Keyboard(_)));
+        let was_open = self.pick.or(left) == Some(which);
+        self.pick = (!was_open).then_some(which);
+    }
+
+    /// Closes the open menu without a choice; whether there was one.
+    pub(super) fn close_pick(&mut self) -> bool {
+        self.pick.take().is_some()
     }
 
     /// Stops the answer being made. What it said stays.
@@ -1441,6 +1461,33 @@ impl RequaraApp {
             .child(foot)
     }
 
+    /// Closes the open menu when a mouse press lands outside it. The menu can't hear that itself:
+    /// a disabled field stops the press before it gets there. This goes first in the window, so
+    /// it hears every press before anything else does.
+    pub(super) fn ask_press_watch(cx: &Context<Self>) -> impl IntoElement + use<> {
+        let app = cx.weak_entity();
+        canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
+                    if !phase.capture() {
+                        return;
+                    }
+                    let _ = app.update(cx, |this, cx| {
+                        let ask = &mut this.ask;
+                        ask.pick_left = None;
+                        if ask.pick.is_some() && !ask.pick_spot.get().contains(&e.position) {
+                            ask.pick_left = ask.pick.take();
+                            cx.notify();
+                        }
+                    });
+                });
+            },
+        )
+        .absolute()
+        .size_0()
+    }
+
     /// The model and its effort, each a button with a menu above it.
     fn ask_picks(&self, model: &Offer, effort: &str, p: &Pal, cx: &mut Context<Self>) -> Div {
         let offers = self.ask_offers();
@@ -1463,14 +1510,14 @@ impl RequaraApp {
                 .hover(move |d| d.bg(hover).text_color(text))
                 .child(div().min_w_0().truncate().child(value))
                 .child(glyph("chevron-down", 12., p.dim))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let same = this.ask.pick == Some(which);
-                    this.ask.pick = (!same).then_some(which);
+                .on_click(cx.listener(move |this, e, _, cx| {
+                    this.ask.toggle_pick(which, e);
                     cx.notify();
                 }))
         };
         let row = |id: String, name: String, on: bool| {
-            menu_key_item(SharedString::from(id), name.clone(), p)
+            menu_key_item(SharedString::from(id.clone()), name.clone(), p)
+                .debug_selector(move || id)
                 .role(Role::MenuItemRadio)
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
                 .child(
@@ -1487,18 +1534,7 @@ impl RequaraApp {
                     .bottom(px(24. + MENU_GAP))
                     .left_0()
                     .w(px(width))
-                    .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                        this.ask.pick = None;
-                        cx.notify();
-                    }))
-                    .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                        if e.keystroke.key == "escape" {
-                            cx.stop_propagation();
-                            this.ask.pick = None;
-                            this.ask.focus_due = true;
-                            cx.notify();
-                        }
-                    }))
+                    .mark_spot(&self.ask.pick_spot)
                     .children(rows),
             )
         };
