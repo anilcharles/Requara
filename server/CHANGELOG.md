@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.1](https://github.com/anilcharles/Requara/compare/server-v1.5.0...server-v1.5.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **desktop:** check an Ask Requara key with Anthropic instead of always refusing it ([#1250](https://github.com/anilcharles/Requara/issues/1250)) ([1774a1a](https://github.com/anilcharles/Requara/commit/1774a1a24ae77d8b56f71b996bbaf1d83bf27fa2))
+
 ## [1.5.0](https://github.com/anilcharles/Requara/compare/server-v1.4.0...server-v1.5.0) (2026-12-26)
 
 
