@@ -30,7 +30,7 @@ RUN npm run build
 
 # 2. The helper the server runs as a child process, for the target platform:
 #    OpenAPI lint and diff (vacuum, oasdiff) and SAML.
-FROM --platform=$BUILDPLATFORM golang:1.26 AS spec-tools
+FROM --platform=$BUILDPLATFORM golang:1.27 AS spec-tools
 ARG TARGETOS TARGETARCH
 WORKDIR /src
 COPY spec-tools/go.mod spec-tools/go.sum ./
@@ -43,7 +43,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # 3. The personal workspace's engine, which the web app runs in the browser as
 #    WebAssembly: the server's own code (api/rust/browser), and the OpenAPI lint
 #    and diff in Go (spec-tools/wasm), which download only when they are used.
-FROM --platform=$BUILDPLATFORM rust:1.100-slim-bookworm AS engine
+FROM --platform=$BUILDPLATFORM rust:1.101-slim-bookworm AS engine
 RUN rustup target add wasm32-unknown-unknown
 WORKDIR /src
 COPY api/rust .
@@ -58,7 +58,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cp target/wasm32-unknown-unknown/browser/requara_browser.wasm /out/core/requara-core.wasm; \
     gzip -9 -k /out/core/requara-core.wasm
 
-FROM --platform=$BUILDPLATFORM golang:1.26 AS checks
+FROM --platform=$BUILDPLATFORM golang:1.27 AS checks
 WORKDIR /src
 COPY spec-tools/go.mod spec-tools/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -73,7 +73,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 #     platform like spec-tools: the build runs on the runner's architecture and
 #     links with Debian's cross gcc when the target differs. bookworm, the same
 #     Debian as the image, so the binary needs no newer glibc than it has.
-FROM --platform=$BUILDPLATFORM rust:1.100-slim-bookworm AS api-rs
+FROM --platform=$BUILDPLATFORM rust:1.101-slim-bookworm AS api-rs
 ARG TARGETARCH
 RUN set -eux; \
     case "$TARGETARCH" in \
